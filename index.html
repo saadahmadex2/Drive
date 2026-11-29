@@ -57,6 +57,9 @@ svg.i{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .trip{display:grid;grid-template-columns:1fr 1fr;padding:10px 14px;gap:4px 10px}
 .trip b{font-size:18px;font-weight:600;display:block}
 .mapc{flex:1;min-height:200px}
+.gmap{position:absolute;inset:0;width:100%;height:100%;border:0;z-index:300}
+html[data-mode=night] .gmap{filter:invert(.9) hue-rotate(180deg) contrast(.9)}
+html.g .side #zin,html.g .side #zout{display:none}
 .map{position:absolute;inset:0;background:var(--panel2);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:44px 44px}
 .ovl{position:absolute;z-index:500;display:flex;gap:8px}
 .where{left:10px;right:10px;bottom:10px}
@@ -299,7 +302,7 @@ html[data-mode=day] .leaflet-control-attribution{background:#fff9;color:#555}
    <div class="card">
     <div class="map" id="nmap"></div>
     <div class="ovl srch" id="srch">
-     <form id="sform"><input id="q" type="search" placeholder="Search a place or address" autocomplete="off" enterkeyhint="search"><button class="round" style="width:50px;height:50px;background:var(--acc);color:#fff" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button></form>
+     <form id="sform"><input id="q" type="search" placeholder="Where to? Opens Google Maps" autocomplete="off" enterkeyhint="search"><button class="round" style="width:50px;height:50px;background:var(--acc);color:#fff" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button></form>
      <div class="list" id="results"></div>
     </div>
     <div class="ovl turn nturn" id="nturn"><svg class="i" id="nturnic"><use href="#i-arrow"/></svg><div><b class="num" id="nturnd"></b><span id="nturnt"></span></div></div>
@@ -372,6 +375,8 @@ html[data-mode=day] .leaflet-control-attribution{background:#fff9;color:#555}
    <div class="set">
     <div class="card">
      <div class="srow"><div>Display<small>Auto follows sunrise and sunset</small></div><div class="seg" data-k="theme"><button data-val="auto">Auto</button><button data-val="day">Day</button><button data-val="night">Night</button></div></div>
+     <div class="srow"><div>Map<small>Google opens navigation in the Google Maps app</small></div><div class="seg" data-k="maps"><button data-val="google">Google</button><button data-val="osm">Built-in</button></div></div>
+     <div class="srow"><div>Home address</div><form id="haform" style="display:flex;gap:6px;flex:1.4"><input id="haddr" placeholder="Street, suburb" style="flex:1;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:16px;user-select:text;-webkit-user-select:text"><button class="btn acc" style="height:44px">Save</button></form></div>
      <div class="srow"><div>Speed units</div><div class="seg" data-k="units"><button data-val="kmh">km/h</button><button data-val="mph">mph</button></div></div>
      <div class="srow"><div>Accent colour</div><div class="dots" id="dots"></div></div>
      <div class="srow"><div>Full screen on USB-C power<small>Goes full screen when charging starts</small></div><button class="sw" data-k="fsOnPower" aria-label="Full screen on power"></button></div>
@@ -406,7 +411,7 @@ html[data-mode=day] .leaflet-control-attribution{background:#fff9;color:#555}
 {
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const DEF={theme:'auto',units:'kmh',acc:'#ff5a36',wake:true,voice:true,demo:false,fsOnPower:true,home:null,work:null,favs:[],trip:{d:0,t:0,max:0},shuf:false,last:null};
+const DEF={maps:'google',homeAddr:'',theme:'auto',units:'kmh',acc:'#ff5a36',wake:true,voice:true,demo:false,fsOnPower:true,home:null,work:null,favs:[],trip:{d:0,t:0,max:0},shuf:false,last:null};
 let S;try{S=Object.assign({},DEF,JSON.parse(localStorage.getItem('drive')||'{}'))}catch(e){S=Object.assign({},DEF)}
 const save=()=>{try{localStorage.setItem('drive',JSON.stringify(S))}catch(e){}};
 const toast=(m)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2600)};
@@ -526,7 +531,22 @@ function updSpeed(){
  $('#tavg').textContent=(T.t>0?fmtSpd(T.d/T.t):0)+' '+(kmh()?'km/h':'mph');$('#tmax').textContent=fmtSpd(T.max)+' '+(kmh()?'km/h':'mph');
 }
 setInterval(save,15000);
+let gAt=null,gT=0;
+function gmaps(force){
+ const on=S.maps==='google';document.documentElement.classList.toggle('g',on);
+ $('#q').placeholder=on?'Where to? Opens Google Maps':'Search a place or address';
+ maps.forEach(x=>{let f=x.el.querySelector('.gmap');
+  if(!on){if(f)f.remove();return}
+  const c=pos?[pos.lat,pos.lon]:S.last;
+  const src='https://maps.google.com/maps?'+(c?'q='+c[0].toFixed(5)+','+c[1].toFixed(5):'q=my+location')+'&z='+(x===N?15:14)+'&output=embed';
+  if(!f){f=document.createElement('iframe');f.className='gmap';f.loading='lazy';f.referrerPolicy='no-referrer-when-downgrade';f.title='Google map';x.el.appendChild(f);f.src=src}
+  else if(force)f.src=src;
+ });
+ if(on){gAt=pos?[pos.lat,pos.lon]:S.last;gT=Date.now()}
+}
+$('#recenter').addEventListener('click',()=>{if(S.maps==='google')gmaps(true)});
 function updMaps(){
+ if(S.maps==='google'&&pos&&(!gAt||(dist(gAt,[pos.lat,pos.lon])>400&&Date.now()-gT>30000)))gmaps(true);
  if(!pos)return;const ll=[pos.lat,pos.lon];
  maps.forEach(x=>{if(!x.m)return;x.me.setLatLng(ll);const d=x.me.getElement();if(d&&pos.hdg!=null)d.firstChild.style.transform='rotate('+pos.hdg+'deg)';
   if(x.follow)x.m.panTo(ll,{animate:true,duration:.8})});
@@ -549,6 +569,7 @@ async function getWx(){
 let route=null,steps=[],si=0,guiding=false,dest=null,off=0,lastRe=0,spoke={};
 $('#sform').onsubmit=async e=>{
  e.preventDefault();const q=$('#q').value.trim();if(!q)return;$('#q').blur();
+ if(S.maps==='google'){gq(q);return}
  const box=$('#results');box.innerHTML='<div class="empty">Searching…</div>';
  let u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='+encodeURIComponent(q);
  if(pos)u+='&viewbox='+[pos.lon-.6,pos.lat+.4,pos.lon+.6,pos.lat-.4].map(x=>x.toFixed(3)).join(',');
@@ -618,12 +639,14 @@ function endRoute(){guiding=false;route=null;steps=[];$('#rp').classList.remove(
  maps.forEach(x=>{if(x.route){x.route.remove();x.route=null}if(x.dest){x.dest.remove();x.dest=null}})}
 $('#rgo').onclick=()=>{if(!route)return;guiding=true;si=0;spoke={};N.follow=true;H.follow=true;if(N.m&&pos)N.m.setView([pos.lat,pos.lon],17);say('Starting route to '+dest.name);navTick();if(!pos)toast('Waiting for GPS')};
 $('#rclear').onclick=endRoute;
+const gq=q=>location.href='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(q);
 const gm=d=>location.href='https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+d.lat+','+d.lon;
 $('#rgm').onclick=()=>dest&&gm(dest);
 $('#rwz').onclick=()=>dest&&(location.href='https://waze.com/ul?navigate=yes&ll='+dest.lat+','+dest.lon);
 $('#rsh').onclick=()=>{if(dest){S.home=dest;save();toast('Saved as Home')}};
 $('#rsw').onclick=()=>{if(dest){S.work=dest;save();toast('Saved as Work')}};
-$('#gohome').onclick=()=>{if(!S.home){show('nav');toast('Search a place, then tap Save as Home');return}show('nav');setDest(Object.assign({},S.home,{name:'Home'}))};
+$('#gohome').onclick=()=>{if(S.maps==='google'){if(S.home)return gm(S.home);if(S.homeAddr)return gq(S.homeAddr);show('settings');toast('Add your home address in Settings');return}
+if(!S.home){show('nav');toast('Search a place, then tap Save as Home');return}show('nav');setDest(Object.assign({},S.home,{name:'Home'}))};
 
 /* ---------- music ---------- */
 const au=$('#au');let lib=[],cur=-1,db=null;
@@ -705,13 +728,16 @@ function renderSet(){
  $$('.sw').forEach(b=>b.classList.toggle('on',!!S[b.dataset.k]));
  $('#dots').innerHTML=ACCS.map(c=>'<button style="background:'+c+'" data-c="'+c+'" class="'+(c===S.acc?'on':'')+'" aria-label="Colour"></button>').join('');
 }
-$$('.seg').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[g.dataset.k]=b.dataset.val;save();renderSet();applyTheme();updSpeed();updRoute();if(g.dataset.k==='units')wxAt=0,getWx()});
+$$('.seg').forEach(g=>g.onclick=e=>{const b=e.target.closest('button');if(!b)return;S[g.dataset.k]=b.dataset.val;save();renderSet();applyTheme();updSpeed();updRoute();if(g.dataset.k==='units')wxAt=0,getWx();if(g.dataset.k==='maps')gmaps(true)});
+$('#haddr').value=S.homeAddr||'';
+$('#haform').onsubmit=e=>{e.preventDefault();S.homeAddr=$('#haddr').value.trim();S.home=null;save();$('#haddr').blur();toast(S.homeAddr?'Home saved':'Home cleared')};
 $$('.sw').forEach(b=>b.onclick=()=>{const k=b.dataset.k;S[k]=!S[k];save();renderSet();if(k==='demo')startGps();if(k==='wake'){S.wake?wake():lock&&lock.release()}});
 $('#dots').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;S.acc=b.dataset.c;save();renderSet();applyTheme();styleMe();maps.forEach(x=>x.route&&x.route.setStyle({color:S.acc}))};
 $('#treset').onclick=()=>{S.trip={d:0,t:0,max:0};save();updSpeed();toast('Trip reset')};
 addEventListener('pagehide',save);
 
 /* ---------- start ---------- */
+gmaps(true);
 applyTheme();renderSet();updSpeed();loadLib();startGps();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setTimeout(()=>$('#splash').classList.add('off'),900);
